@@ -103,3 +103,87 @@ def test_meta_patch_schema():
     assert patch.changes[0].path == "/lessons"
     with pytest.raises(ValidationError):
         PatchChange(op="set", path="/lessons", value="x")
+
+
+def test_schemas_package_layout_and_reexports():
+    import newsweave.schemas as schemas_pkg
+    from newsweave.schemas import common, llm, news, puzzle, state
+
+    for name in (
+        "Puzzle",
+        "PuzzleCore",
+        "NewsSnapshot",
+        "CandidateBatch",
+        "CandidateProposal",
+        "ClueDraft",
+        "ClueJudgement",
+        "SmokeReply",
+        "CreatorState",
+        "Policy",
+        "RoundRecord",
+        "RunManifest",
+        "validate_canonical_date",
+    ):
+        assert hasattr(schemas_pkg, name), name
+    assert common.GRID_SIZE == 9
+    assert puzzle.Puzzle is schemas_pkg.Puzzle
+    assert news.NewsSnapshot is schemas_pkg.NewsSnapshot
+    assert state.CreatorState is schemas_pkg.CreatorState
+    assert llm.CandidateBatch is schemas_pkg.CandidateBatch
+
+
+def test_llm_structured_output_schemas_validate_and_forbid_extra_fields():
+    from newsweave.schemas.llm import (
+        CandidateBatch,
+        CandidateProposal,
+        ClueDraft,
+        ClueJudgement,
+        SmokeReply,
+    )
+
+    proposal = CandidateProposal(
+        answer="TRAILER",
+        article_id="guardian:film/1",
+        evidence_quote="Space drama trailer breaks record",
+        suggested_basis="headline",
+        proper_noun=False,
+        salience=5,
+        clueability=4,
+    )
+    batch = CandidateBatch(candidates=[proposal])
+    assert batch.candidates[0].answer == "TRAILER"
+
+    with pytest.raises(ValidationError):
+        CandidateProposal(**{**proposal.model_dump(), "salience": 6})
+    with pytest.raises(ValidationError):
+        CandidateBatch.model_validate({"candidates": [proposal.model_dump()], "extra": 1})
+    with pytest.raises(ValidationError):
+        CandidateProposal(**{**proposal.model_dump(), "suggested_basis": "either"})
+
+    draft = ClueDraft(
+        clue="Two-minute preview that broke a viewing record",
+        basis="headline",
+        evidence_quote="Space drama trailer breaks record",
+        answer_in_headline=True,
+    )
+    assert draft.basis == "headline"
+    with pytest.raises(ValidationError):
+        ClueDraft(**{**draft.model_dump(), "unexpected": True})
+
+    judgement = ClueJudgement(
+        accuracy=2,
+        fairness=2,
+        nontriviality=2,
+        clarity_interest=2,
+        basis_judged="headline",
+        reason="accurate",
+    )
+    assert judgement.accuracy == 2
+    with pytest.raises(ValidationError):
+        ClueJudgement(**{**judgement.model_dump(), "accuracy": 3})
+    with pytest.raises(ValidationError):
+        ClueJudgement(**{**judgement.model_dump(), "reason": ""})
+
+    assert SmokeReply(ok=True, note="ready").ok is True
+    with pytest.raises(ValidationError):
+        SmokeReply(ok=True, note="ready", extra=1)

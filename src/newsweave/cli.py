@@ -9,7 +9,6 @@ from pathlib import Path
 
 import typer
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict
 
 from . import (
     __version__,
@@ -36,7 +35,7 @@ from .news.guardian import GuardianError, GuardianSource
 from .news.snapshot import SnapshotError, SnapshotStore
 from .news.topics import TopicMap, TopicMapError
 from .prompts import load_prompt
-from .schemas import NewsSnapshot
+from .schemas import NewsSnapshot, SmokeReply
 from .validation.runner import validate_files
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -50,13 +49,6 @@ app = typer.Typer(
     no_args_is_help=True,
     help="NewsWeave - a self-improving daily news crossword engine.",
 )
-
-
-class SmokeReply(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    ok: bool
-    note: str
 
 
 def _load_env() -> None:

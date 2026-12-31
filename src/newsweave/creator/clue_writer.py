@@ -3,24 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
-
-from pydantic import BaseModel, ConfigDict
+from typing import Any
 
 from ..config import ModelSettings
 from ..llm import LLMClient
 from ..prompts import render_prompt
-from ..schemas import Article, Policy
+from ..schemas import Article, ClueDraft, Policy
 from .text import clue_contains_answer, evidence_in_article, normalize_ws
-
-
-class ClueDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    clue: str
-    basis: Literal["headline", "body"]
-    evidence_quote: str
-    answer_in_headline: bool = False
 
 
 def build_clue_messages(

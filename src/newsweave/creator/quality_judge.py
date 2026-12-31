@@ -3,27 +3,12 @@
 from __future__ import annotations
 
 import json
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import ModelSettings
 from ..llm import LLMClient
 from ..prompts import load_prompt
-from ..schemas import Article
+from ..schemas import Article, ClueJudgement
 from .models import JudgeScores
-
-
-class ClueJudgement(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    accuracy: int = Field(ge=0, le=2)
-    fairness: int = Field(ge=0, le=2)
-    nontriviality: int = Field(ge=0, le=2)
-    clarity_interest: int = Field(ge=0, le=2)
-    basis_judged: Literal["headline", "body"]
-    reason: str = Field(min_length=1)
-
 
 _JUDGE_SYSTEM_PROMPT = load_prompt("clue_judge")
 

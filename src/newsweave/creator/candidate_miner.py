@@ -5,14 +5,11 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import MODEL_CAPABILITIES, TOPICS, ModelSettings
 from ..llm import LLMClient, make_session_id
 from ..prompts import load_prompt
-from ..schemas import Article, NewsSnapshot
+from ..schemas import Article, CandidateBatch, CandidateProposal, NewsSnapshot
 from .models import Candidate, CandidateMiningError
 from .text import (
     STOPWORDS,
@@ -24,25 +21,6 @@ from .text import (
 )
 
 _ANSWER_RE = re.compile(r"^[A-Z]{3,9}$")
-
-
-class CandidateProposal(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    answer: str
-    article_id: str
-    evidence_quote: str
-    suggested_basis: Literal["headline", "body"]
-    proper_noun: bool
-    salience: int = Field(ge=1, le=5)
-    clueability: int = Field(ge=1, le=5)
-
-
-class CandidateBatch(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    candidates: list[CandidateProposal]
-
 
 _SYSTEM_PROMPT = load_prompt("candidate_miner")
 

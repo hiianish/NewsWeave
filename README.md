@@ -12,6 +12,7 @@
 | `sample_puzzle.json` | Official sample puzzle (passes the checker) |
 | `src/newsweave/` | The package: config, LLM client, news snapshot store, validator, creator, CLI |
 | `src/newsweave/prompts/` | **All LLM prompt templates** as Markdown files (`candidate_miner.md`, `clue_writer.md`, `clue_judge.md`, `smoke.md`) |
+| `src/newsweave/schemas/` | **All Pydantic contracts** in one folder: `puzzle.py`, `news.py`, `llm.py`, `state.py`, `common.py` (re-exported from `__init__.py`) |
 | `configs/release.yaml` | Runtime dates, model IDs, budgets |
 | `configs/topics.yaml` | Guardian section → topic mapping (`sports`, `entertainment`, `current_affairs`, `other`) |
 | `docs/PRD.md` | Product requirements (v0.2) |

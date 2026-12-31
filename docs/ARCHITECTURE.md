@@ -219,7 +219,13 @@ NewsWeave/
 │  ├─ cli.py                       # Typer app: fetch, loop, final, evaluate, run-all, validate, inspect
 │  ├─ config.py                    # Pydantic settings; date-plan validation
 │  ├─ llm.py                       # LLMClient, structured output, retries, cost ledger, raw logging
-│  ├─ schemas.py                   # Article, Puzzle, PlayLog, CreatorState, Patch, RoundRecord, manifests
+│  ├─ schemas/                     # ALL Pydantic contracts (single folder, re-exported in __init__.py)
+│  │  ├─ __init__.py               # `from newsweave.schemas import ...` compatibility re-exports
+│  │  ├─ common.py                 # Topic/Persona aliases, constants, canonical date validator
+│  │  ├─ puzzle.py                 # Source, PuzzleWord, PlayAttempt, PlayLog, PuzzleCore, Puzzle
+│  │  ├─ news.py                   # Article, NewsSnapshot, RawFileEntry, SnapshotManifest
+│  │  ├─ llm.py                    # LLM structured outputs: CandidateBatch, ClueDraft, ClueJudgement, SmokeReply
+│  │  └─ state.py                  # CreatorState, Policy, patches, round records, RunManifest
 │  ├─ news/
 │  │  ├─ base.py                   # NewsSource protocol
 │  │  ├─ guardian.py               # GuardianSource adapter
