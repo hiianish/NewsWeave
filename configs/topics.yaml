@@ -1,0 +1,40 @@
+# Guardian sectionId -> NewsWeave topic.
+# Sections not listed here fall back to default_topic ("other" = headline-only for every persona).
+version: 1
+default_topic: other
+topics:
+  sports:
+    - sport
+    - football
+    - cricket
+    - rugby-union
+    - tennis
+    - golf
+    - cycling
+    - formula-one
+  entertainment:
+    - culture
+    - film
+    - music
+    - stage
+    - tv-and-radio
+    - books
+    - artanddesign
+    - fashion
+  current_affairs:
+    - politics
+    - business
+    - technology
+  other:
+    - world
+    - uk-news
+    - society
+    - science
+    - environment
+    - education
+    - health
+    - law
+    - money
+    - lifeandstyle
+    - travel
+    - food

@@ -1,0 +1,28 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# Local data, snapshots and run artifacts (never committed: article bodies / prompts)
+data/news/
+runs/
+state/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.log
+
+# Local PDFs (keep source briefs/printouts out of the product repo)
+*.pdf
