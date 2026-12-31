@@ -134,3 +134,63 @@ def check_puzzle_safe(p: Any) -> list[str]:
         return check_puzzle_dict(p)
     except (KeyError, TypeError, ValueError, AttributeError) as x:
         return [f"bad format: {type(x).__name__}: {x}"]
+
+
+def check_core_dict(p: dict[str, Any]) -> list[str]:
+    """Puzzle-only checks: same rules and messages as check_puzzle_dict, without plays.
+
+    Used by the creator pipeline to validate a puzzle core before plays are attached.
+    """
+    e: list[str] = []
+    g = p["grid"]
+    if len(g) != SIZE or any(len(r) != SIZE or not re.fullmatch(r"[A-Z#]+", r) for r in g):
+        return ["grid must be 9 strings of 9 characters, A-Z or #"]
+
+    runs = derive_runs(g)
+    words = {w["id"]: w for w in p["words"]}
+    if len(p["words"]) != WORDS or len(words) != WORDS:
+        e.append(f"need exactly {WORDS} words with unique ids")
+    if len({w["answer"] for w in p["words"]}) != len(p["words"]):
+        e.append("duplicate answer")
+    listed = {k: (w["direction"], w["row"], w["col"], w["answer"]) for k, w in words.items()}
+    for k in runs.keys() | listed.keys():
+        if runs.get(k) != listed.get(k):
+            e.append(f"{k}: grid has {runs.get(k)}, words has {listed.get(k)}")
+
+    cells = {(r, c) for r in range(SIZE) for c in range(SIZE) if g[r][c] != "#"}
+    seen, todo = set(), list(cells)[:1]
+    while todo:
+        r, c = todo.pop()
+        if (r, c) in seen or (r, c) not in cells:
+            continue
+        seen.add((r, c))
+        todo += [(r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)]
+    if seen != cells:
+        e.append("words are not all connected")
+
+    date.fromisoformat(p["news_date"])
+    if not p["puzzle_id"]:
+        e.append("puzzle_id is empty")
+
+    for k, w in words.items():
+        if len(w["answer"]) < 3:
+            e.append(f"{k}: answer shorter than 3 letters")
+        if w["topic"] not in TOPICS:
+            e.append(f"{k}: unknown topic")
+        if w["answer"].lower() in re.sub(r"[^a-z]", "", w["clue"].lower()):
+            e.append(f"{k}: clue contains the answer")
+        s = w["source"]
+        if not s["url"].startswith("http"):
+            e.append(f"{k}: bad source url")
+        if s["published_date"] != p["news_date"]:
+            e.append(f"{k}: source is not from news_date")
+    return e
+
+
+def check_core_safe(p: Any) -> list[str]:
+    if not isinstance(p, dict):
+        return [f"bad format: TypeError: expected object, got {type(p).__name__}"]
+    try:
+        return check_core_dict(p)
+    except (KeyError, TypeError, ValueError, AttributeError) as x:
+        return [f"bad format: {type(x).__name__}: {x}"]

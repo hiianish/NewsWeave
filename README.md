@@ -2,7 +2,7 @@
 
 **A self-improving daily news crossword engine.** NewsWeave turns one day's news into a playable 9×9 mini crossword — exactly 8 connected words, every clue and answer drawn from that day's articles — and gets better at building them by watching how a frozen, three-persona player plays.
 
-> Status: foundation in place. Working today: configuration, Guardian news snapshots, format/validator parity with `check_puzzle.py`, and the OpenCode Go client. Creator, frozen player, self-improvement loop and final run are next.
+> Status: creator v0 is working. Working today: configuration, Guardian news snapshots, format/validator parity with `check_puzzle.py`, the OpenCode Go client, and `newsweave draft` (candidate mining → selection → layout → clue writing → independent judging → repair). Frozen player, self-improvement loop and final run are next.
 
 ## What is in this repo
 
@@ -10,7 +10,8 @@
 |---|---|
 | `check_puzzle.py` | Official format checker — untouched, source of truth for puzzle validity |
 | `sample_puzzle.json` | Official sample puzzle (passes the checker) |
-| `src/newsweave/` | The package: config, LLM client, news snapshot store, validator, CLI |
+| `src/newsweave/` | The package: config, LLM client, news snapshot store, validator, creator, CLI |
+| `src/newsweave/prompts/` | **All LLM prompt templates** as Markdown files (`candidate_miner.md`, `clue_writer.md`, `clue_judge.md`, `smoke.md`) |
 | `configs/release.yaml` | Runtime dates, model IDs, budgets |
 | `configs/topics.yaml` | Guardian section → topic mapping (`sports`, `entertainment`, `current_affairs`, `other`) |
 | `docs/PRD.md` | Product requirements (v0.2) |
@@ -44,6 +45,9 @@ uv run newsweave doctor --online --date 2026-12-30
 
 # Fetch + freeze one day's Guardian news into data/news/<date>/ (write-once snapshot)
 uv run newsweave fetch --date 2026-12-30
+
+# Run creator v0 on a snapshot and print the draft crossword (saves runs/drafts/<date>/draft.json)
+uv run newsweave draft --date 2026-12-30
 
 # Validate any puzzle file(s): local mirror rules + the original check_puzzle.py
 uv run newsweave validate sample_puzzle.json

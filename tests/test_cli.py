@@ -114,6 +114,44 @@ def test_fetch_existing_snapshot_is_verified_and_not_refetched(tmp_path, monkeyp
     assert "write-once" in out
 
 
+def test_draft_missing_snapshot_fails(tmp_path):
+    result = runner.invoke(
+        app,
+        [
+            "draft",
+            "--date",
+            "2026-12-30",
+            "--config",
+            str(CONFIG),
+            "--data-dir",
+            str(tmp_path / "news"),
+        ],
+    )
+    assert result.exit_code != 0
+    assert "no snapshot" in full_output(result).lower()
+
+
+def test_draft_missing_api_key_fails(tmp_path, sample_snapshot):
+    store = SnapshotStore(tmp_path / "news")
+    store.write(sample_snapshot, [])
+    result = runner.invoke(
+        app,
+        [
+            "draft",
+            "--date",
+            sample_snapshot.news_date,
+            "--config",
+            str(CONFIG),
+            "--data-dir",
+            str(tmp_path / "news"),
+            "--out",
+            str(tmp_path / "draft.json"),
+        ],
+    )
+    assert result.exit_code != 0
+    assert "OPENCODE_API_KEY" in full_output(result)
+
+
 def test_validate_with_snapshot_date(tmp_path, sample_snapshot):
     store = SnapshotStore(tmp_path / "news")
     store.write(sample_snapshot, [])

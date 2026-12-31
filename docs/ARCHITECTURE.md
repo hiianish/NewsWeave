@@ -232,6 +232,12 @@ NewsWeave/
 │  │  ├─ clue_writer.py            # grounded clue generation per plan
 │  │  ├─ quality_judge.py          # independent rubric + basis check
 │  │  └─ pipeline.py               # generate_puzzle(date, state) → validated puzzle (+ internal metadata)
+│  ├─ prompts/                     # ALL LLM prompt templates (Markdown, single source of wording)
+│  │  ├─ __init__.py               # load_prompt(name) / render_prompt(name, **variables)
+│  │  ├─ candidate_miner.md
+│  │  ├─ clue_writer.md            # uses $max_words placeholder
+│  │  ├─ clue_judge.md
+│  │  └─ smoke.md
 │  ├─ validation/
 │  │  ├─ rules.py                  # exact mirror of check_puzzle.py logic (importable helpers)
 │  │  ├─ checks.py                 # provenance, basis, leak, completeness checks
@@ -813,6 +819,7 @@ budgets:
 |---|---|
 | `newsweave doctor [--online] [--date D]` | Offline: validate config, topic map and checker parity on the sample. Online: verify the configured models in the Go catalogue, run a tiny structured-output smoke call for each role (verifies auth, headers, schema mode, usage fields) and a one-query Guardian smoke for `bodyText` |
 | `newsweave fetch --date D [--source guardian] [--force-new-version]` | Fetch/normalize/validate/write snapshot; idempotent (existing snapshots are verified and reused, never overwritten) |
+| `newsweave draft --date D [--seed N] [--puzzle-id ID] [--out PATH]` | Run creator v0 on an existing snapshot (mine → select → layout → clue → judge → repair); print the draft grid/clues and save the internal draft record under `runs/drafts/<date>/draft.json` (no plays yet) |
 | `newsweave validate <files...>` | Mirror validator + official checker subprocess; prints PASS/FAIL details |
 | `newsweave loop --config configs/release.yaml [--resume]` | Freeze player manifest if first run, initialize `v0`, run 5 rounds, write state `v0..v5`, records and improvement log. Does **not** fetch or read final dates |
 | `newsweave final --config configs/release.yaml --run-id release` | Requires complete `v5` loop run; fetches final snapshots if absent (after loop); runs creator `v5` on final dates; plays; validates; writes `output/final-*.json` |

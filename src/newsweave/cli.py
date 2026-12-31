@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,9 @@ from .config import (
     parse_iso_date,
     require_env_key,
 )
+from .creator import generate_puzzle
+from .creator.models import CreatorError
+from .creator.selector import default_v0_policy
 from .llm import (
     LLMClient,
     LLMError,
@@ -31,6 +35,7 @@ from .llm import (
 from .news.guardian import GuardianError, GuardianSource
 from .news.snapshot import SnapshotError, SnapshotStore
 from .news.topics import TopicMap, TopicMapError
+from .prompts import load_prompt
 from .schemas import NewsSnapshot
 from .validation.runner import validate_files
 
@@ -183,13 +188,7 @@ def doctor(
                                 result = client.complete_json(
                                     model=settings.model,
                                     messages=[
-                                        {
-                                            "role": "system",
-                                            "content": (
-                                                "You are a connectivity smoke test for NewsWeave. "
-                                                'Reply with a JSON object {"ok": true, "note": "ready"}.'
-                                            ),
-                                        },
+                                        {"role": "system", "content": load_prompt("smoke")},
                                         {"role": "user", "content": "Smoke test. Keep the note short."},
                                     ],
                                     schema=SmokeReply,
@@ -314,6 +313,84 @@ def fetch(
 
     typer.echo(f"PASS   {canonical} snapshot written: {snapshot.counts} -> {path}")
     typer.echo(f"       raw responses: {len(result.raw_responses)} files; manifest verified")
+
+
+@app.command("draft")
+def draft(
+    date: str = typer.Option(..., "--date", help="News date of an existing snapshot (YYYY-MM-DD)"),
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to release.yaml"),
+    data_dir: Path = typer.Option(DEFAULT_DATA_DIR, "--data-dir", help="Snapshot root directory"),
+    puzzle_id: str | None = typer.Option(None, "--puzzle-id", help="Puzzle id (default: draft-<date>)"),
+    seed: int = typer.Option(0, "--seed", help="Deterministic seed for selection retries"),
+    out: Path | None = typer.Option(
+        None, "--out", help="Where to save the internal draft record (default: runs/drafts/<date>/draft.json)"
+    ),
+) -> None:
+    """Run creator v0 on an existing news snapshot and print the draft crossword."""
+    _load_env()
+    try:
+        canonical = parse_iso_date(date).isoformat()
+        cfg = load_config(config)
+        snapshot = SnapshotStore(data_dir).load(canonical)
+        api_key = require_env_key("OPENCODE_API_KEY")
+    except (ValueError, ConfigError, SnapshotError) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    policy = default_v0_policy()
+    ledger = UsageLedger(max_list_price_usd=cfg.budgets.max_list_price_usd)
+    pid = puzzle_id or f"draft-{canonical}"
+    try:
+        with LLMClient(api_key=api_key, base_url=cfg.llm.base_url, ledger=ledger) as client:
+            result = generate_puzzle(
+                canonical,
+                snapshot,
+                client=client,
+                llm_config=cfg.llm,
+                policy=policy,
+                puzzle_id=pid,
+                seed=seed,
+            )
+    except (CreatorError, LLMError) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    out_path = out or (Path("runs") / "drafts" / canonical / "draft.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "schema_version": 1,
+        "puzzle_id": pid,
+        "news_date": canonical,
+        "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "seed": seed,
+        "state_label": "v0",
+        "puzzle": result.puzzle.model_dump(mode="json"),
+        "words_internal": result.internal_word_dicts(),
+        "plan": result.plan.as_dict(),
+        "attempts": result.attempts,
+        "candidate_pool_size": result.candidate_pool_size,
+        "usage": ledger.summary(),
+    }
+    out_path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    typer.echo(
+        f"PASS   draft for {canonical}: {pid} "
+        f"(attempts: {result.attempts}; candidates: {result.candidate_pool_size})"
+    )
+    typer.echo("Grid:")
+    for row in result.puzzle.grid:
+        typer.echo(f"  {row}")
+    typer.echo("Clues:")
+    for word in result.internal_words:
+        typer.echo(
+            f"  {word.id:<3} {word.answer:<9} [{word.topic}/{word.planned_basis}] {word.clue}"
+        )
+    typer.echo(
+        f"Plan actual: topics {result.plan.actual_topic}; "
+        f"body-basis {result.plan.actual_body_basis}; deviations: {len(result.plan.deviations)}"
+    )
+    typer.echo(f"Usage: {ledger.summary()}")
+    typer.echo(f"Saved: {out_path}")
 
 
 @app.command("validate")
