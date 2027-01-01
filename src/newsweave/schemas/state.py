@@ -109,6 +109,7 @@ class RoundMetrics(BaseModel):
     in_band: dict[str, bool]
     band_hits: int = Field(ge=0, le=3)
     band_excess: int = Field(ge=0)
+    reward: int = 0  # band_hits - band_excess; 3 is perfect, higher is better
     unsupported_solves: int = Field(default=0, ge=0)
     reveal_assisted_solves: int = Field(default=0, ge=0)
 

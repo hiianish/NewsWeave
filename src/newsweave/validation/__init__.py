@@ -1,1 +1,1 @@
-"""Validation: checker parity rules, extra internal checks and the official checker runner."""
+"""Validation: pure checker-parity rules and the runner (extra checks + official checker subprocess)."""

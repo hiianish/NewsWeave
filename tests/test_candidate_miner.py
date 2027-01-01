@@ -187,7 +187,7 @@ def make_miner_client(snapshot: NewsSnapshot, captured: list[dict], proposals_by
 
 
 def test_mine_candidates_verifies_filters_and_falls_back_evidence(sample_snapshot):
-    cfg = load_config(ROOT / "configs" / "release.yaml")
+    cfg = load_config(ROOT / "configs" / "config.yaml")
     captured: list[dict] = []
     client = make_miner_client(sample_snapshot, captured)
     candidates = mine_candidates(
@@ -236,7 +236,7 @@ def test_mine_candidates_verifies_filters_and_falls_back_evidence(sample_snapsho
 
 
 def test_mine_candidates_raises_when_nothing_verifies(sample_snapshot):
-    cfg = load_config(ROOT / "configs" / "release.yaml")
+    cfg = load_config(ROOT / "configs" / "config.yaml")
     captured: list[dict] = []
     client = make_miner_client(sample_snapshot, captured, {"sports": [], "entertainment": [], "current_affairs": []})
     with pytest.raises(CandidateMiningError):

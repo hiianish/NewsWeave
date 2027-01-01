@@ -23,7 +23,11 @@ def build_clue_messages(
 ) -> list[dict[str, str]]:
     style: dict[str, Any] = dict(policy.clue_style or {})
     max_words = int(style.get("max_words", 16) or 16)
-    system = render_prompt("clue_writer", max_words=max_words)
+    paraphrase = str(style.get("paraphrase", "medium") or "medium")
+    tone = str(style.get("tone", "newsy-plain") or "newsy-plain")
+    system = render_prompt(
+        "clue_writer", max_words=max_words, paraphrase=paraphrase, tone=tone
+    )
     if guidance.strip():
         system += f"\n\nEditor guidance:\n{guidance.strip()}"
     if lessons:

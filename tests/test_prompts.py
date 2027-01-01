@@ -15,12 +15,14 @@ def test_all_prompt_files_exist_and_are_non_empty():
         assert "\x00" not in text
 
 
-def test_clue_writer_template_renders_max_words_variable():
-    rendered = render_prompt("clue_writer", max_words=12)
+def test_clue_writer_template_renders_style_variables():
+    rendered = render_prompt("clue_writer", max_words=12, paraphrase="high", tone="dry-witty")
     assert "at most 12 words" in rendered
-    assert "$max_words" not in rendered
+    assert "high" in rendered
+    assert "dry-witty" in rendered
+    assert "$max_words" not in rendered and "$paraphrase" not in rendered and "$tone" not in rendered
     with pytest.raises(PromptError):
-        render_prompt("clue_writer")  # missing required variable
+        render_prompt("clue_writer")  # missing required variables
 
 
 def test_prompt_loader_rejects_missing_or_invalid_names():

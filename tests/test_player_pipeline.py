@@ -23,7 +23,7 @@ from newsweave.validation.rules import check_puzzle_dict
 from newsweave.validation.runner import run_official_checker
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_config(ROOT / "configs" / "release.yaml")
+CFG = load_config(ROOT / "configs" / "config.yaml")
 
 
 def extract_block(text: str, tag: str) -> dict:

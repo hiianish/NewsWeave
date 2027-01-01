@@ -250,7 +250,7 @@ class LLMClient:
         user_agent: str = DEFAULT_USER_AGENT,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 120.0,
-        max_retries: int = 3,
+        max_retries: int = 5,
         backoff_base: float = 0.5,
         sleep_fn: Callable[[float], None] = time.sleep,
         ledger: UsageLedger | None = None,

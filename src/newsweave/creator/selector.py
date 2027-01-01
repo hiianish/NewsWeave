@@ -68,6 +68,8 @@ def _score(
     *,
     source_used: Counter[str],
     recent_answers: set[str],
+    selected_letters: set[str] | None = None,
+    explore: bool = False,
 ) -> float:
     salience_w = _weight(policy, "salience", 0.35)
     clueability_w = _weight(policy, "clueability", 0.25)
@@ -85,6 +87,16 @@ def _score(
     score -= 0.05 * source_used[c.article_id]
     if c.answer in recent_answers:
         score -= 1.0
+    # Mild layout-friendliness preference: very long words are harder to pack into 9x9.
+    if len(c.answer) <= 7:
+        score += 0.06 if explore else 0.03
+    else:
+        score -= 0.03 * (len(c.answer) - 7)
+    # During retry exploration, prefer words whose letters can cross words already picked.
+    if explore and selected_letters:
+        letters = set(c.answer)
+        if letters:
+            score += 0.30 * (len(letters & selected_letters) / len(letters))
     return score
 
 
@@ -131,19 +143,28 @@ def select_words(
 
     selected: list[SelectedWord] = []
     selected_answers: set[str] = set()
+    selected_letters: set[str] = set()
     source_used: Counter[str] = Counter()
     deviations: list[str] = []
 
     def choose(options: list[Candidate]) -> Candidate:
+        explore = rng is not None
         scored = sorted(
             options,
             key=lambda c: (
-                -_score(c, policy, source_used=source_used, recent_answers=recent),
+                -_score(
+                    c,
+                    policy,
+                    source_used=source_used,
+                    recent_answers=recent,
+                    selected_letters=selected_letters,
+                    explore=explore,
+                ),
                 c.answer,
             ),
         )
         if rng is not None and len(scored) > 1:
-            top = scored[: min(3, len(scored))]
+            top = scored[: min(6, len(scored))]
             return rng.choice(top)
         return scored[0]
 
@@ -198,6 +219,7 @@ def select_words(
             )
         )
         selected_answers.add(chosen.answer)
+        selected_letters.update(chosen.answer)
         source_used[chosen.article_id] += 1
 
     return SelectionResult(words=selected, deviations=deviations, slots_requested=plan_slots)

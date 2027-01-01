@@ -177,10 +177,10 @@ Provider: **OpenCode Go** subscription accessed through its API (confirmed; no d
 
 - **Base URL / endpoint:** `https://opencode.ai/inference/go/openai/v1` → `POST .../chat/completions` (OpenAI-compatible). Go translates every text model through this API even when the model's native API differs (e.g., Claude native Messages, GPT native Responses), so one client works for all roles. Model metadata: `GET https://opencode.ai/inference/go/v1/models`.
 - **Auth + required client headers:** `Authorization: Bearer $OPENCODE_API_KEY` (Console personal key or service-account key, `oc_sk_…`; active Go subscription required), `Content-Type: application/json`, a stable `x-opencode-session: ses_<id>` per logical conversation (role/puzzle/persona) for routing and prompt caching, and a custom `User-Agent: newsweave/<version>`. The Go docs require clients to identify themselves and send a stable session header.
-- **Model reference format:** OpenCode config refers to `opencode-go/<model-id>`; the API request body uses the suffix as `model` (e.g., `deepseek-v4.1-flash`). `release.yaml` stores the suffix plus provider `opencode-go`; full reference is reconstructed in logs.
+- **Model reference format:** OpenCode config refers to `opencode-go/<model-id>`; the API request body uses the suffix as `model` (e.g., `deepseek-v4.1-flash`). `config.yaml` stores the suffix plus provider `opencode-go`; full reference is reconstructed in logs.
 - **Usage accounting (not per-token cash):** each response carries `usage.opencode.allowance` (how much the request counted against the Go monthly allowance), `usage.opencode.list_cost`, `usage.opencode.tokens`, and `billing_source: "go"`; `usage.cost` is $0 while inside Go allowance. The ledger caps cumulative `opencode.list_cost` at the configured cap (default **USD 20 list-price-equivalent**: warn at 70%, fail closed at 100%) and records `opencode.allowance` separately in dollars against each model's monthly limit. Go limits: monthly allowance is shared across paid models; the 5-hour window is 20% of the monthly allowance and the weekly window 50% (resets Monday 00:00 UTC). Keep heavy generation on a high-allowance model so a single run does not hit the 5-hour cap.
 - **Plan note:** Go is intended for coding-agent-style traffic and is monitored for abuse. NewsWeave sends a modest batch (roughly 400–600 calls, mostly small player turns); pace requests, send the headers above, and avoid aggressive concurrency. If volume ever outgrows the Go fair-use envelope, the same client works against the pay-as-you-go Console base URL `https://opencode.ai/inference` (or enable Use balance). Confirm this batch workload is acceptable under your Go plan before the release run.
-- **Catalog changes:** Go model list, prices, and allowances can change. Pin exact model IDs in `release.yaml`; check `/v1/models` at startup and record the response's returned model; if a pinned model disappears, stop and re-freeze only before a fresh full run (never mid-loop).
+- **Catalog changes:** Go model list, prices, and allowances can change. Pin exact model IDs in `config.yaml`; check `/v1/models` at startup and record the response's returned model; if a pinned model disappears, stop and re-freeze only before a fresh full run (never mid-loop).
 - **Structured output check:** both selected models advertise `structured_output`. The online smoke test must verify JSON-schema output through the Go chat-completions endpoint for each role config; if a translated model rejects `response_format: json_schema`, `LLMClient` falls back to JSON-object mode plus Pydantic validation and bounded repair retries.
 
 **Recommended model lineup — two models, two families (D7; all references under `opencode-go/`)**
@@ -212,7 +212,7 @@ NewsWeave/
 ├─ .env.example                    # key names only
 ├─ .gitignore                      # .env, data/news/, runs/*/raw, etc.
 ├─ configs/
-│  ├─ release.yaml                 # dates, model IDs, budgets, feature switches for the release run
+│  ├─ config.yaml                 # dates, model IDs, budgets, feature switches for the release run
 │  ├─ topics.yaml                  # news section → topic mapping
 │  └─ topics.sample.yaml
 ├─ src/newsweave/
@@ -242,8 +242,9 @@ NewsWeave/
 │  ├─ prompts/                     # ALL LLM prompt templates (Markdown, single source of wording)
 │  │  ├─ __init__.py               # load_prompt(name) / render_prompt(name, **variables)
 │  │  ├─ candidate_miner.md
-│  │  ├─ clue_writer.md            # uses $max_words placeholder
+│  │  ├─ clue_writer.md            # uses $max_words, $paraphrase, $tone placeholders
 │  │  ├─ clue_judge.md
+│  │  ├─ meta_improver.md          # bounded state-patch strategist prompt
 │  │  ├─ player.md                 # frozen persona-turn prompt ($persona_name, $reading_profile, $miss_limit)
 │  │  └─ smoke.md
 │  ├─ validation/
@@ -257,16 +258,13 @@ NewsWeave/
 │  │  ├─ simulator.py              # order → attempts, gave_up, words_solved (deterministic)
 │  │  └─ manifest.py               # compute/verify player manifest hash
 │  ├─ state/
-│  │  ├─ schema.py                 # CreatorState (immutable vs mutable), bounds
-│  │  ├─ initial_state.py          # v0 defaults from PRD §10.2
-│  │  ├─ patch.py                  # parse/validate/apply bounded patches, hash, diff
-│  │  └─ meta_improver.py          # diagnostics builder + LLM patch proposal + fallback no-op
+│  │  ├─ core.py                   # initial state v0 defaults, state hash/seal/verify, immutable block, save/load
+│  │  ├─ patch.py                  # whitelist/bounds validation, apply bounded patches, immutable guard, diffs
+│  │  └─ meta_improver.py          # diagnostics builder + LLM patch proposal + retry + fallback no-op
 │  ├─ evaluation/
-│  │  ├─ metrics.py                # band hits, excess, unsupported solves, aggregates
-│  │  ├─ judge_eval.py             # quality scoring aggregation
-│  │  ├─ audit.py                  # hash/date/leakage/patch audit checks
-│  │  └─ reports.py                # improvement log, eval report, one-pager draft, checker output
-│  └─ orchestrator.py              # run_loop, run_final, run_baseline, run_all (checkpoints, manifests)
+│  │  ├─ metrics.py                # band hits, excess, reward, unsupported/reveal-assisted solves
+│  │  └─ reports.py                # code-written improvement log (Markdown + JSON)
+│  └─ orchestrator.py              # run_loop: generate -> validate -> play -> metrics -> meta patch -> v0..v5
 ├─ data/                           # snapshots + raw API responses (gitignored)
 ├─ runs/
 │  └─ release/                     # official run directory (gitignored if it contains raw prompts/bodies)
@@ -407,6 +405,7 @@ With traces (not serialized into final files): each attempt comes from one seque
     "in_band": {"sports_fan": true, "entertainment_fan": true, "current_affairs_fan": false},
     "band_hits": 2,
     "band_excess": 1,
+    "reward": 1,
     "unsupported_solves": 0,
     "reveal_assisted_solves": 2
   },
@@ -791,7 +790,7 @@ This structured evidence (not raw free-text alone) goes into the meta-improver p
 
 ### 10.1 Configuration
 
-`configs/release.yaml` (runtime dates are filled in when a release run is prepared; no calendar dates are fixed in these docs):
+`configs/config.yaml` (runtime dates are filled in when a release run is prepared; no calendar dates are fixed in these docs):
 
 ```yaml
 run_id: release
@@ -830,10 +829,10 @@ budgets:
 | `newsweave draft --date D [--seed N] [--puzzle-id ID] [--out PATH]` | Run creator v0 on an existing snapshot (mine → select → layout → clue → judge → repair); print the draft grid/clues and save the internal draft record under `runs/drafts/<date>/draft.json` (no plays yet) |
 | `newsweave play --date D [--draft PATH] [--manifest PATH] [--out PATH] [--traces-out PATH]` | Load the draft + snapshot, create/verify `runs/player/manifest.json`, play all three personas sequentially with crossing-letter reveals, write `played.json` (schema-exact puzzle with plays) + `played_traces.json`, and validate with mirror + extra + official `check_puzzle.py` |
 | `newsweave validate <files...>` | Mirror validator + official checker subprocess; prints PASS/FAIL details |
-| `newsweave loop --config configs/release.yaml [--resume]` | Freeze player manifest if first run, initialize `v0`, run 5 rounds, write state `v0..v5`, records and improvement log. Does **not** fetch or read final dates |
-| `newsweave final --config configs/release.yaml --run-id release` | Requires complete `v5` loop run; fetches final snapshots if absent (after loop); runs creator `v5` on final dates; plays; validates; writes `output/final-*.json` |
-| `newsweave evaluate --config configs/release.yaml --run-id release` | Runs `v0` baseline on the same final dates/snapshots/player; computes comparison, judge aggregation, audit; writes `reports/eval_report.*`, `reports/checker_output.txt`; refreshes one-pager draft |
-| `newsweave run-all --config configs/release.yaml [--run-id release]` | `loop` → `final` → `evaluate` in one command; the release path (requires `release_date` and both date lists in config) |
+| `newsweave loop --config configs/config.yaml [--resume]` | Freeze player manifest if first run, initialize `v0`, run 5 rounds, write state `v0..v5`, records and improvement log. Does **not** fetch or read final dates |
+| `newsweave final --config configs/config.yaml --run-id release` | Requires complete `v5` loop run; fetches final snapshots if absent (after loop); runs creator `v5` on final dates; plays; validates; writes `output/final-*.json` |
+| `newsweave evaluate --config configs/config.yaml --run-id release` | Runs `v0` baseline on the same final dates/snapshots/player; computes comparison, judge aggregation, audit; writes `reports/eval_report.*`, `reports/checker_output.txt`; refreshes one-pager draft |
+| `newsweave run-all --config configs/config.yaml [--run-id release]` | `loop` → `final` → `evaluate` in one command; the release path (requires `release_date` and both date lists in config) |
 | `newsweave inspect --run-id release` | Human-readable status: dates, state versions, metrics table, artifacts, cost |
 
 Exit codes are non-zero on any failed gate. Logs are structured JSONL to stdout/file; the improvement log is always written for completed rounds (partial round failures are clearly marked and never counted as complete rounds).
@@ -1022,9 +1021,9 @@ For persona `p` with solved count `s_p` and target band `[L, U] = [5, 6]`:
 | D1 | News source: The Guardian Open Platform API | `GuardianSource` adapter, section→topic mapping in config, write-once snapshot store |
 | D2 | LLM provider: **OpenCode Go API** (`opencode-go`), OpenAI-compatible endpoint `https://opencode.ai/inference/go/openai/v1`; default cap **USD 20 list-price-equivalent** for the full `run-all` | `LLMClient` sends `Authorization`, stable `x-opencode-session`, custom `User-Agent`; usage ledger caps cumulative `opencode.list_cost` and records `opencode.allowance` per model; pinned model IDs per role; baseline and up to 8 sequential player calls per persona per puzzle included in the cap |
 | D3 | Proof of improvement: evaluation-only `v0` baseline on the same three unseen final dates, never fed back | Baseline phase in `run-all`; held-out comparison in evaluation report; roughly +35% generation volume inside the cap |
-| D4 | Runtime dates are config inputs (`release_date`, loop and final date lists); there are no fixed calendar deadlines | `config.py` validates the date plan; all dates are news publication dates, so the run can execute on one day; `release.yaml` holds placeholder dates until release time |
+| D4 | Runtime dates are config inputs (`release_date`, loop and final date lists); there are no fixed calendar deadlines | `config.py` validates the date plan; all dates are news publication dates, so the run can execute on one day; `config.yaml` holds placeholder dates until release time |
 | D6 | Player crossing letters: letters from correctly solved words appear at crossings; play is sequential and adaptive | Access-controlled turn views with per-word revealed patterns; one solver call per attempt (≤ 8 per persona per puzzle); simulator reveals letters only on correct solves; `reveal_assisted_solves` metric; cost model updated (§12.4) |
-| D7 | Model lineup — 2 models: creator + meta `deepseek-v4.1-flash`; judge + frozen player `claude-haiku-5-5` (alt. for both roles: `glm-5.3-flash`) | Four role configs mapped to two model IDs in `release.yaml`; creator/meta share DeepSeek with separate prompts/efforts; judge/player share the second family (Anthropic by default, GLM if the dev-date bake-off picks it, applied to both roles); player frozen before round 1; both families verified in the online smoke test |
+| D7 | Model lineup — 2 models: creator + meta `deepseek-v4.1-flash`; judge + frozen player `claude-haiku-5-5` (alt. for both roles: `glm-5.3-flash`) | Four role configs mapped to two model IDs in `config.yaml`; creator/meta share DeepSeek with separate prompts/efforts; judge/player share the second family (Anthropic by default, GLM if the dev-date bake-off picks it, applied to both roles); player frozen before round 1; both families verified in the online smoke test |
 
 ### 15.2 Remaining Open Items (mirror of PRD §14.3)
 

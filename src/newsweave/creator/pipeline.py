@@ -130,7 +130,7 @@ def generate_puzzle(
     puzzle_id: str = "draft-1",
     seed: int = 0,
     max_body_chars: int = 1100,
-    max_layout_nodes: int = 250_000,
+    max_layout_nodes: int = 80_000,
 ) -> GenerationResult:
     """Generate one validated puzzle core (no plays yet) for a snapshot date."""
     canonical = parse_iso_date(news_date).isoformat()

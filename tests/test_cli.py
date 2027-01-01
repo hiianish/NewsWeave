@@ -11,7 +11,7 @@ from newsweave.cli import app
 from newsweave.news.snapshot import SnapshotStore
 
 ROOT = SAMPLE_PATH.parent
-CONFIG = ROOT / "configs" / "release.yaml"
+CONFIG = ROOT / "configs" / "config.yaml"
 TOPICS = ROOT / "configs" / "topics.yaml"
 runner = CliRunner()
 
@@ -61,7 +61,7 @@ def test_doctor_offline_passes(monkeypatch):
 
 
 def test_doctor_invalid_config_fails(tmp_path):
-    bad = tmp_path / "release.yaml"
+    bad = tmp_path / "config.yaml"
     bad.write_text("run_id: x\n", encoding="utf-8")
     result = runner.invoke(app, ["doctor", "--config", str(bad), "--topics", str(TOPICS)])
     assert result.exit_code != 0

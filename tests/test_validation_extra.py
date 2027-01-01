@@ -5,9 +5,8 @@ import json
 
 from conftest import SAMPLE_PATH
 
-from newsweave.validation.checks import extra_puzzle_checks
 from newsweave.validation.rules import check_puzzle_dict
-from newsweave.validation.runner import run_official_checker, validate_files
+from newsweave.validation.runner import extra_puzzle_checks, run_official_checker, validate_files
 
 
 def test_sample_has_no_extra_or_grounding_errors(sample_data, sample_snapshot):

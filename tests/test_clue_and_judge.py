@@ -90,11 +90,13 @@ def test_other_topic_cannot_use_body_basis():
 
 def test_clue_messages_include_guidance_lessons_and_style(sample_snapshot):
     article = trailer_article(sample_snapshot)
+    policy = default_v0_policy()
+    policy.clue_style = {**policy.clue_style, "paraphrase": "high", "tone": "dry-witty", "max_words": 14}
     messages = build_clue_messages(
         answer="TRAILER",
         planned_basis="headline",
         article=article,
-        policy=default_v0_policy(),
+        policy=policy,
         guidance="Prefer lead-paragraph facts.",
         lessons=["Avoid vague wording."],
     )
@@ -102,9 +104,12 @@ def test_clue_messages_include_guidance_lessons_and_style(sample_snapshot):
     user = messages[1]["content"]
     assert "Prefer lead-paragraph facts." in system
     assert "Avoid vague wording." in system
-    assert "at most 16 words" in system
+    assert "at most 14 words" in system
+    assert "Paraphrase level: high" in system
+    assert "Tone: dry-witty" in system
     assert '"planned_basis": "headline"' in user
     assert '"answer": "TRAILER"' in user
+    assert '"paraphrase": "high"' in user
     assert article.body_text in user
 
 

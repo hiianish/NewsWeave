@@ -1,6 +1,6 @@
 """Runtime configuration for NewsWeave.
 
-Loads `configs/release.yaml`, validates the runtime date plan, model settings and budgets,
+Loads `configs/config.yaml`, validates the runtime date plan, model settings and budgets,
 and exposes truthful model capability constraints for the OpenCode Go models we recommend.
 
 API keys are *never* stored in YAML: they are read from environment variables
@@ -219,7 +219,7 @@ class ReleaseConfig(BaseModel):
         return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
 
 
-def load_config(path: str | Path = "configs/release.yaml") -> ReleaseConfig:
+def load_config(path: str | Path = "configs/config.yaml") -> ReleaseConfig:
     """Load and validate a release configuration file."""
     config_path = Path(path)
     if not config_path.is_file():

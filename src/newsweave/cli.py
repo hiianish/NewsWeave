@@ -24,6 +24,7 @@ from .config import (
 from .creator import generate_puzzle
 from .creator.models import CreatorError
 from .creator.selector import default_v0_policy
+from .evaluation.reports import write_improvement_log
 from .llm import (
     LLMClient,
     LLMError,
@@ -34,6 +35,7 @@ from .llm import (
 from .news.guardian import GuardianError, GuardianSource
 from .news.snapshot import SnapshotError, SnapshotStore
 from .news.topics import TopicMap, TopicMapError
+from .orchestrator import FinalRunError, LoopError, run_final_and_report, run_loop
 from .player import (
     PlayerChoiceError,
     PlayerError,
@@ -44,10 +46,11 @@ from .player import (
 )
 from .prompts import load_prompt
 from .schemas import NewsSnapshot, PuzzleCore, SmokeReply
+from .state import PatchError, StateIntegrityError, load_state
 from .validation.runner import validate_files
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CONFIG = Path("configs/release.yaml")
+DEFAULT_CONFIG = Path("configs/config.yaml")
 DEFAULT_TOPICS = Path("configs/topics.yaml")
 DEFAULT_DATA_DIR = Path("data/news")
 DEFAULT_SAMPLE = _PROJECT_ROOT / "sample_puzzle.json"
@@ -92,7 +95,7 @@ def doctor(
     date: str | None = typer.Option(
         None, "--date", help="News date to use for the Guardian smoke query (default: yesterday UTC)."
     ),
-    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to release.yaml"),
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to config.yaml"),
     topics_path: Path = typer.Option(DEFAULT_TOPICS, "--topics", help="Path to topics.yaml"),
 ) -> None:
     """Check config, topic map, checker parity and (optionally) live API access."""
@@ -261,7 +264,7 @@ def doctor(
 @app.command("fetch")
 def fetch(
     news_date: str = typer.Option(..., "--date", help="News publication date (YYYY-MM-DD)"),
-    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to release.yaml"),
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to config.yaml"),
     topics_path: Path = typer.Option(DEFAULT_TOPICS, "--topics", help="Path to topics.yaml"),
     data_dir: Path = typer.Option(DEFAULT_DATA_DIR, "--data-dir", help="Snapshot root directory"),
 ) -> None:
@@ -318,7 +321,7 @@ def fetch(
 @app.command("draft")
 def draft(
     date: str = typer.Option(..., "--date", help="News date of an existing snapshot (YYYY-MM-DD)"),
-    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to release.yaml"),
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to config.yaml"),
     data_dir: Path = typer.Option(DEFAULT_DATA_DIR, "--data-dir", help="Snapshot root directory"),
     puzzle_id: str | None = typer.Option(None, "--puzzle-id", help="Puzzle id (default: draft-<date>)"),
     seed: int = typer.Option(0, "--seed", help="Deterministic seed for selection retries"),
@@ -393,13 +396,261 @@ def draft(
     typer.echo(f"Saved: {out_path}")
 
 
+@app.command("loop")
+def loop(
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to config.yaml"),
+    topics_path: Path = typer.Option(DEFAULT_TOPICS, "--topics", help="Path to topics.yaml"),
+    data_dir: Path = typer.Option(DEFAULT_DATA_DIR, "--data-dir", help="Snapshot root directory"),
+    run_id: str | None = typer.Option(None, "--run-id", help="Run id under runs/<run_id> (default: config run_id)"),
+    manifest_path: Path = typer.Option(
+        Path("runs/player/manifest.json"), "--manifest", help="Frozen player manifest path"
+    ),
+    reports_dir: Path | None = typer.Option(
+        None, "--reports-dir", help="Also write improvement_log.* here (default: reports/ for the release run id)"
+    ),
+) -> None:
+    """Run the five-round self-improvement loop on the configured loop dates."""
+    _load_env()
+    try:
+        cfg = load_config(config)
+        topics = TopicMap.load(topics_path)
+        api_key = require_env_key("OPENCODE_API_KEY")
+        rid = run_id or cfg.run_id
+        run_root = Path("runs") / rid
+        if (run_root / "state" / "v0.json").exists():
+            raise ConfigError(f"run directory already has loop state: {run_root}; choose a new --run-id")
+        manifest, created = ensure_frozen_manifest(manifest_path, cfg.llm.player)
+    except (ConfigError, TopicMapError, PlayerManifestError) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    if created:
+        typer.echo(f"FROZEN player manifest created: {manifest_path} ({manifest.manifest_hash})")
+    else:
+        typer.echo(f"FROZEN player manifest verified: {manifest_path} ({manifest.manifest_hash})")
+
+    store = SnapshotStore(data_dir)
+
+    def snapshot_provider(date_str: str) -> NewsSnapshot:
+        if store.exists(date_str):
+            return store.load(date_str)
+        guardian_key = require_env_key("GUARDIAN_API_KEY")
+        typer.echo(f"FETCH  snapshot {date_str} ...")
+        source = GuardianSource(api_key=guardian_key, topics=topics, news_config=cfg.news)
+        try:
+            result = source.fetch_date(date_str)
+        finally:
+            source.close()
+        snapshot = NewsSnapshot(
+            schema_version=1,
+            news_date=date_str,
+            source="guardian",
+            timezone=cfg.news.timezone,
+            fetched_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            topic_mapping_version=topics.version,
+            articles=result.articles,
+            counts=result.counts,
+        )
+        store.write(snapshot, result.raw_responses)
+        typer.echo(f"       saved {date_str}: {result.counts}")
+        return snapshot
+
+    def on_round(outcome) -> None:
+        solved = outcome.metrics.solved
+        typer.echo(
+            f"ROUND {outcome.round_no}/5 {outcome.news_date}  "
+            f"{outcome.state_before.label}->{outcome.state_after.label}  "
+            f"solved sports {solved['sports_fan']}, ent {solved['entertainment_fan']}, "
+            f"CA {solved['current_affairs_fan']}  reward {outcome.metrics.reward}  "
+            f"changes {len(outcome.diffs)}"
+        )
+
+    ledger = UsageLedger(max_list_price_usd=cfg.budgets.max_list_price_usd)
+    loop_dates = [d.isoformat() for d in cfg.dates.loop]
+    try:
+        with LLMClient(api_key=api_key, base_url=cfg.llm.base_url, ledger=ledger) as client:
+            outcome = run_loop(
+                loop_dates,
+                snapshot_provider=snapshot_provider,
+                client=client,
+                config=cfg,
+                player_manifest=manifest,
+                run_dir=run_root,
+                progress=on_round,
+            )
+    except (
+        ConfigError,
+        SnapshotError,
+        GuardianError,
+        LoopError,
+        StateIntegrityError,
+        PlayerManifestError,
+        PlayerError,
+        PlayerChoiceError,
+        PlayerViewError,
+        LLMError,
+        CreatorError,
+        PatchError,
+        ValueError,
+    ) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    report_dir = reports_dir if reports_dir is not None else (Path("reports") if rid == cfg.run_id else None)
+    if report_dir is not None:
+        write_improvement_log(outcome.log_entries, run_dir=run_root, report_dir=report_dir)
+        typer.echo(f"IMPROVEMENT LOG {report_dir / 'improvement_log.md'}")
+    else:
+        typer.echo(f"IMPROVEMENT LOG {run_root / 'improvement_log.md'}")
+
+    final_state = outcome.final_state
+    typer.echo(
+        f"PASS   loop complete: {len(outcome.rounds)} rounds; final state {final_state.label} "
+        f"({final_state.hash})"
+    )
+    typer.echo(f"       states: {run_root / 'state'}  (v0..v{len(outcome.rounds)})")
+    typer.echo(f"Usage: {ledger.summary()}")
+
+
+@app.command("final")
+def final(
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to config.yaml"),
+    topics_path: Path = typer.Option(DEFAULT_TOPICS, "--topics", help="Path to topics.yaml"),
+    data_dir: Path = typer.Option(DEFAULT_DATA_DIR, "--data-dir", help="Snapshot root directory"),
+    run_id: str | None = typer.Option(None, "--run-id", help="Run id under runs/<run_id> (default: config run_id)"),
+    state_path: Path | None = typer.Option(
+        None, "--state", help="Final creator state (default: runs/<run-id>/state/v5.json)"
+    ),
+    baseline_state: Path | None = typer.Option(
+        None, "--baseline-state", help="v0 state for the held-out baseline (default: runs/<run-id>/state/v0.json)"
+    ),
+    output_dir: Path = typer.Option(Path("output"), "--output-dir", help="Where final-1..3.json are written"),
+    reports_dir: Path = typer.Option(Path("reports"), "--reports-dir", help="Report output directory"),
+    baseline: bool = typer.Option(
+        True, "--baseline/--no-baseline", help="Also run the evaluation-only v0 baseline on the same dates"
+    ),
+    manifest_path: Path = typer.Option(
+        Path("runs/player/manifest.json"), "--manifest", help="Frozen player manifest path"
+    ),
+) -> None:
+    """Run the final creator on the three unseen dates and write output/final-1..3.json."""
+    _load_env()
+    try:
+        cfg = load_config(config)
+        topics = TopicMap.load(topics_path)
+        api_key = require_env_key("OPENCODE_API_KEY")
+        rid = run_id or cfg.run_id
+        run_root = Path("runs") / rid
+        final_state_file = state_path or (run_root / "state" / "v5.json")
+        final_state = load_state(final_state_file)
+        baseline_state_obj = None
+        if baseline:
+            baseline_file = baseline_state or (run_root / "state" / "v0.json")
+            baseline_state_obj = load_state(baseline_file)
+        manifest, created = ensure_frozen_manifest(manifest_path, cfg.llm.player)
+    except (
+        ConfigError,
+        TopicMapError,
+        PlayerManifestError,
+        StateIntegrityError,
+        OSError,
+        ValueError,
+    ) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    if created:
+        typer.echo(f"FROZEN player manifest created: {manifest_path} ({manifest.manifest_hash})")
+    else:
+        typer.echo(f"FROZEN player manifest verified: {manifest_path} ({manifest.manifest_hash})")
+    typer.echo(
+        f"FINAL creator {final_state.label} ({final_state.hash[:16]}...) on dates "
+        + ", ".join(d.isoformat() for d in cfg.dates.final)
+    )
+
+    store = SnapshotStore(data_dir)
+
+    def snapshot_provider(date_str: str) -> NewsSnapshot:
+        if store.exists(date_str):
+            return store.load(date_str)
+        guardian_key = require_env_key("GUARDIAN_API_KEY")
+        typer.echo(f"FETCH  snapshot {date_str} ...")
+        source = GuardianSource(api_key=guardian_key, topics=topics, news_config=cfg.news)
+        try:
+            result = source.fetch_date(date_str)
+        finally:
+            source.close()
+        snapshot = NewsSnapshot(
+            schema_version=1,
+            news_date=date_str,
+            source="guardian",
+            timezone=cfg.news.timezone,
+            fetched_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            topic_mapping_version=topics.version,
+            articles=result.articles,
+            counts=result.counts,
+        )
+        store.write(snapshot, result.raw_responses)
+        typer.echo(f"       saved {date_str}: {result.counts}")
+        return snapshot
+
+    def on_puzzle(kind: str, outcome) -> None:
+        solved = outcome.metrics.solved
+        typer.echo(
+            f"{kind.upper():<8} {outcome.puzzle_id} {outcome.news_date}  "
+            f"solved sports {solved['sports_fan']}, ent {solved['entertainment_fan']}, "
+            f"CA {solved['current_affairs_fan']}  reward {outcome.metrics.reward}"
+        )
+
+    ledger = UsageLedger(max_list_price_usd=cfg.budgets.max_list_price_usd)
+    final_dates = [d.isoformat() for d in cfg.dates.final]
+    try:
+        with LLMClient(api_key=api_key, base_url=cfg.llm.base_url, ledger=ledger) as client:
+            final_outcome, baseline_outcome = run_final_and_report(
+                news_dates=final_dates,
+                snapshot_provider=snapshot_provider,
+                client=client,
+                config=cfg,
+                player_manifest=manifest,
+                final_state=final_state,
+                baseline_state=baseline_state_obj,
+                run_dir=run_root,
+                output_dir=output_dir,
+                report_dir=reports_dir,
+                progress=on_puzzle,
+            )
+    except (
+        ConfigError,
+        SnapshotError,
+        GuardianError,
+        FinalRunError,
+        StateIntegrityError,
+        PlayerManifestError,
+        PlayerError,
+        PlayerChoiceError,
+        PlayerViewError,
+        LLMError,
+        CreatorError,
+        ValueError,
+    ) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    for outcome in final_outcome.puzzles:
+        typer.echo(f"FINAL FILE {output_dir / (outcome.puzzle_id + '.json')}")
+    typer.echo(f"CHECKER OUTPUT {reports_dir / 'checker_output.txt'}")
+    if baseline_outcome is not None:
+        typer.echo(f"EVAL REPORT {reports_dir / 'eval_report.md'} (v0 baseline vs v5 final)")
+    typer.echo(f"Usage: {ledger.summary()}")
+
+
 @app.command("play")
 def play(
     date: str = typer.Option(..., "--date", help="News date of the draft and snapshot (YYYY-MM-DD)"),
     draft: Path | None = typer.Option(
         None, "--draft", help="Draft record JSON from `newsweave draft` (default: runs/drafts/<date>/draft.json)"
     ),
-    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to release.yaml"),
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to config.yaml"),
     data_dir: Path = typer.Option(DEFAULT_DATA_DIR, "--data-dir", help="Snapshot root directory"),
     manifest_path: Path = typer.Option(
         Path("runs/player/manifest.json"), "--manifest", help="Frozen player manifest path"

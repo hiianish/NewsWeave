@@ -14,7 +14,7 @@ from newsweave.config import (
 from newsweave.news.topics import TopicMap, TopicMapError
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = ROOT / "configs" / "release.yaml"
+RELEASE = ROOT / "configs" / "config.yaml"
 TOPICS = ROOT / "configs" / "topics.yaml"
 
 
@@ -22,7 +22,7 @@ def raw_release() -> dict:
     return yaml.safe_load(RELEASE.read_text(encoding="utf-8"))
 
 
-def write_yaml(tmp_path: Path, data: dict, name: str = "release.yaml") -> Path:
+def write_yaml(tmp_path: Path, data: dict, name: str = "config.yaml") -> Path:
     path = tmp_path / name
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return path

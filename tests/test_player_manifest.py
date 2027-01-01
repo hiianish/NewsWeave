@@ -18,7 +18,7 @@ from newsweave.player import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = load_config(ROOT / "configs" / "release.yaml")
+RELEASE = load_config(ROOT / "configs" / "config.yaml")
 
 
 def test_manifest_hash_commits_player_definition():
@@ -53,7 +53,7 @@ def test_manifest_is_deterministic_and_verifies():
 
 
 def test_manifest_changes_with_model_settings_and_detects_mismatch():
-    other_model = load_config(ROOT / "configs" / "release.yaml").llm.creator
+    other_model = load_config(ROOT / "configs" / "config.yaml").llm.creator
     other = build_player_manifest(other_model)
     default = build_player_manifest(RELEASE.llm.player)
     assert other.manifest_hash != default.manifest_hash

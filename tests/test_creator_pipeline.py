@@ -16,7 +16,7 @@ from newsweave.llm import LLMClient
 from newsweave.validation.rules import check_core_safe
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE_CONFIG = load_config(ROOT / "configs" / "release.yaml")
+RELEASE_CONFIG = load_config(ROOT / "configs" / "config.yaml")
 
 
 def proposals_for(snapshot) -> dict[str, list[dict]]:
