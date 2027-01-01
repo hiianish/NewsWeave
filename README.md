@@ -45,4 +45,4 @@ uv run newsweave loop --config configs/config.yaml --run-id release
 uv run newsweave final --config configs/config.yaml --run-id release
 ```
 
-The final command runs the `v0` baseline by default; add `--no-baseline` to skip it. All runtime snapshots, states and traces stay in local `data/` and `runs/` folders (gitignored); the submission outputs are `output/final-1.json`, `output/final-2.json`, `output/final-3.json`, `reports/improvement_log.md`, `reports/improvement_log.json`, `reports/eval_report.md`, `reports/eval_report.json` and `reports/checker_output.txt`.
+The final command runs the `v0` baseline by default; add `--no-baseline` to skip it. All runtime snapshots, states and traces stay in local `data/` and `runs/` folders; the outputs are `output/final-1.json`, `output/final-2.json`, `output/final-3.json`, `reports/improvement_log.md`, `reports/improvement_log.json`, `reports/eval_report.md`, `reports/eval_report.json` and `reports/checker_output.txt`.
