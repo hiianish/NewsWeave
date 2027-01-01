@@ -225,6 +225,7 @@ NewsWeave/
 │  │  ├─ puzzle.py                 # Source, PuzzleWord, PlayAttempt, PlayLog, PuzzleCore, Puzzle
 │  │  ├─ news.py                   # Article, NewsSnapshot, RawFileEntry, SnapshotManifest
 │  │  ├─ llm.py                    # LLM structured outputs: CandidateBatch, ClueDraft, ClueJudgement, SmokeReply
+│  │  ├─ player.py                 # PlayerChoice + PlayerManifest contracts (frozen player hash inputs)
 │  │  └─ state.py                  # CreatorState, Policy, patches, round records, RunManifest
 │  ├─ news/
 │  │  ├─ base.py                   # NewsSource protocol
@@ -243,6 +244,7 @@ NewsWeave/
 │  │  ├─ candidate_miner.md
 │  │  ├─ clue_writer.md            # uses $max_words placeholder
 │  │  ├─ clue_judge.md
+│  │  ├─ player.md                 # frozen persona-turn prompt ($persona_name, $reading_profile, $miss_limit)
 │  │  └─ smoke.md
 │  ├─ validation/
 │  │  ├─ rules.py                  # exact mirror of check_puzzle.py logic (importable helpers)
@@ -826,6 +828,7 @@ budgets:
 | `newsweave doctor [--online] [--date D]` | Offline: validate config, topic map and checker parity on the sample. Online: verify the configured models in the Go catalogue, run a tiny structured-output smoke call for each role (verifies auth, headers, schema mode, usage fields) and a one-query Guardian smoke for `bodyText` |
 | `newsweave fetch --date D [--source guardian] [--force-new-version]` | Fetch/normalize/validate/write snapshot; idempotent (existing snapshots are verified and reused, never overwritten) |
 | `newsweave draft --date D [--seed N] [--puzzle-id ID] [--out PATH]` | Run creator v0 on an existing snapshot (mine → select → layout → clue → judge → repair); print the draft grid/clues and save the internal draft record under `runs/drafts/<date>/draft.json` (no plays yet) |
+| `newsweave play --date D [--draft PATH] [--manifest PATH] [--out PATH] [--traces-out PATH]` | Load the draft + snapshot, create/verify `runs/player/manifest.json`, play all three personas sequentially with crossing-letter reveals, write `played.json` (schema-exact puzzle with plays) + `played_traces.json`, and validate with mirror + extra + official `check_puzzle.py` |
 | `newsweave validate <files...>` | Mirror validator + official checker subprocess; prints PASS/FAIL details |
 | `newsweave loop --config configs/release.yaml [--resume]` | Freeze player manifest if first run, initialize `v0`, run 5 rounds, write state `v0..v5`, records and improvement log. Does **not** fetch or read final dates |
 | `newsweave final --config configs/release.yaml --run-id release` | Requires complete `v5` loop run; fetches final snapshots if absent (after loop); runs creator `v5` on final dates; plays; validates; writes `output/final-*.json` |

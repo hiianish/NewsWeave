@@ -32,6 +32,7 @@ from .llm import (
     SmokeReply,
 )
 from .news import Article, NewsSnapshot, RawFileEntry, SnapshotManifest
+from .player import PlayerChoice, PlayerManifest, PlayerModelSpec, PlayerPersonaSpec
 from .puzzle import (
     PlayAttempt,
     PlayLog,
@@ -81,6 +82,10 @@ __all__ = [
     "PersonaConfig",
     "PlayAttempt",
     "PlayLog",
+    "PlayerChoice",
+    "PlayerManifest",
+    "PlayerModelSpec",
+    "PlayerPersonaSpec",
     "Policy",
     "Puzzle",
     "PuzzleCore",

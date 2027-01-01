@@ -152,6 +152,30 @@ def test_draft_missing_api_key_fails(tmp_path, sample_snapshot):
     assert "OPENCODE_API_KEY" in full_output(result)
 
 
+def test_play_missing_draft_fails(tmp_path, sample_snapshot, monkeypatch):
+    store = SnapshotStore(tmp_path / "news")
+    store.write(sample_snapshot, [])
+    monkeypatch.setenv("OPENCODE_API_KEY", "test-key")
+    result = runner.invoke(
+        app,
+        [
+            "play",
+            "--date",
+            sample_snapshot.news_date,
+            "--config",
+            str(CONFIG),
+            "--data-dir",
+            str(tmp_path / "news"),
+            "--draft",
+            str(tmp_path / "missing-draft.json"),
+            "--manifest",
+            str(tmp_path / "manifest.json"),
+        ],
+    )
+    assert result.exit_code != 0
+    assert "draft file not found" in full_output(result)
+
+
 def test_validate_with_snapshot_date(tmp_path, sample_snapshot):
     store = SnapshotStore(tmp_path / "news")
     store.write(sample_snapshot, [])

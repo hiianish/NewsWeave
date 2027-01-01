@@ -2,7 +2,7 @@
 
 **A self-improving daily news crossword engine.** NewsWeave turns one day's news into a playable 9×9 mini crossword — exactly 8 connected words, every clue and answer drawn from that day's articles — and gets better at building them by watching how a frozen, three-persona player plays.
 
-> Status: creator v0 is working. Working today: configuration, Guardian news snapshots, format/validator parity with `check_puzzle.py`, the OpenCode Go client, and `newsweave draft` (candidate mining → selection → layout → clue writing → independent judging → repair). Frozen player, self-improvement loop and final run are next.
+> Status: creator v0 and the frozen player are working. Working today: configuration, Guardian news snapshots, format/validator parity with `check_puzzle.py`, the OpenCode Go client, `newsweave draft` (candidate mining → selection → layout → clue writing → independent judging → repair), and `newsweave play` (three sequential personas with crossing-letter reveals → schema-exact plays → official checker PASS). Self-improvement loop and final run are next.
 
 ## What is in this repo
 
@@ -12,7 +12,8 @@
 | `sample_puzzle.json` | Official sample puzzle (passes the checker) |
 | `src/newsweave/` | The package: config, LLM client, news snapshot store, validator, creator, CLI |
 | `src/newsweave/prompts/` | **All LLM prompt templates** as Markdown files (`candidate_miner.md`, `clue_writer.md`, `clue_judge.md`, `smoke.md`) |
-| `src/newsweave/schemas/` | **All Pydantic contracts** in one folder: `puzzle.py`, `news.py`, `llm.py`, `state.py`, `common.py` (re-exported from `__init__.py`) |
+| `src/newsweave/schemas/` | **All Pydantic contracts** in one folder: `puzzle.py`, `news.py`, `llm.py`, `player.py`, `state.py`, `common.py` (re-exported from `__init__.py`) |
+| `src/newsweave/player/` | Frozen player: personas, access-controlled turn views with crossing-letter reveals, sequential solver, deterministic simulator, hash-committed manifest |
 | `configs/release.yaml` | Runtime dates, model IDs, budgets |
 | `configs/topics.yaml` | Guardian section → topic mapping (`sports`, `entertainment`, `current_affairs`, `other`) |
 | `docs/PRD.md` | Product requirements (v0.2) |
@@ -49,6 +50,10 @@ uv run newsweave fetch --date 2026-12-30
 
 # Run creator v0 on a snapshot and print the draft crossword (saves runs/drafts/<date>/draft.json)
 uv run newsweave draft --date 2026-12-30
+
+# Play the draft with the frozen three-persona player (saves played.json + traces,
+# freezes/verifies runs/player/manifest.json, runs the official checker)
+uv run newsweave play --date 2026-12-30
 
 # Validate any puzzle file(s): local mirror rules + the original check_puzzle.py
 uv run newsweave validate sample_puzzle.json

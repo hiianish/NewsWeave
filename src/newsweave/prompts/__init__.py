@@ -12,7 +12,7 @@ from importlib import resources
 from string import Template
 from typing import Any
 
-PROMPT_NAMES: tuple[str, ...] = ("candidate_miner", "clue_writer", "clue_judge", "smoke")
+PROMPT_NAMES: tuple[str, ...] = ("candidate_miner", "clue_writer", "clue_judge", "player", "smoke")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 

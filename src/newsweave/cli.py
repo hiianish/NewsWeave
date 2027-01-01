@@ -34,8 +34,16 @@ from .llm import (
 from .news.guardian import GuardianError, GuardianSource
 from .news.snapshot import SnapshotError, SnapshotStore
 from .news.topics import TopicMap, TopicMapError
+from .player import (
+    PlayerChoiceError,
+    PlayerError,
+    PlayerManifestError,
+    PlayerViewError,
+    ensure_frozen_manifest,
+    play_puzzle,
+)
 from .prompts import load_prompt
-from .schemas import NewsSnapshot, SmokeReply
+from .schemas import NewsSnapshot, PuzzleCore, SmokeReply
 from .validation.runner import validate_files
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -383,6 +391,83 @@ def draft(
     )
     typer.echo(f"Usage: {ledger.summary()}")
     typer.echo(f"Saved: {out_path}")
+
+
+@app.command("play")
+def play(
+    date: str = typer.Option(..., "--date", help="News date of the draft and snapshot (YYYY-MM-DD)"),
+    draft: Path | None = typer.Option(
+        None, "--draft", help="Draft record JSON from `newsweave draft` (default: runs/drafts/<date>/draft.json)"
+    ),
+    config: Path = typer.Option(DEFAULT_CONFIG, "--config", help="Path to release.yaml"),
+    data_dir: Path = typer.Option(DEFAULT_DATA_DIR, "--data-dir", help="Snapshot root directory"),
+    manifest_path: Path = typer.Option(
+        Path("runs/player/manifest.json"), "--manifest", help="Frozen player manifest path"
+    ),
+    out: Path | None = typer.Option(
+        None, "--out", help="Where to write the puzzle JSON with plays (default: played.json beside the draft)"
+    ),
+    traces_out: Path | None = typer.Option(
+        None, "--traces-out", help="Where to write per-turn play traces (default: played_traces.json beside the draft)"
+    ),
+) -> None:
+    """Play a draft crossword with the frozen three-persona player and validate the full puzzle."""
+    _load_env()
+    try:
+        canonical = parse_iso_date(date).isoformat()
+        cfg = load_config(config)
+        api_key = require_env_key("OPENCODE_API_KEY")
+        snapshot = SnapshotStore(data_dir).load(canonical)
+        draft_path = draft or (Path("runs") / "drafts" / canonical / "draft.json")
+        if not draft_path.is_file():
+            raise PlayerError(f"draft file not found: {draft_path} (run `newsweave draft --date {canonical}` first)")
+        draft_data = json.loads(draft_path.read_text(encoding="utf-8"))
+        core = PuzzleCore.model_validate(draft_data["puzzle"])
+        if core.news_date != canonical:
+            raise PlayerError(f"draft news_date {core.news_date} does not match --date {canonical}")
+        manifest, created = ensure_frozen_manifest(manifest_path, cfg.llm.player)
+    except (ValueError, ConfigError, SnapshotError, PlayerError, PlayerManifestError, OSError) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    ledger = UsageLedger(max_list_price_usd=cfg.budgets.max_list_price_usd)
+    try:
+        with LLMClient(api_key=api_key, base_url=cfg.llm.base_url, ledger=ledger) as client:
+            bundle = play_puzzle(core, snapshot, client=client, llm_config=cfg.llm, manifest=manifest)
+    except (LLMError, PlayerChoiceError, PlayerManifestError, PlayerError, PlayerViewError) as exc:
+        typer.echo(f"ERROR  {exc}", err=True)
+        raise typer.Exit(code=1)
+
+    out_path = out or (draft_path.parent / "played.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(bundle.to_spec_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+    traces_path = traces_out or (out_path.parent / "played_traces.json")
+    traces_payload = {**bundle.traces_dict(), "usage": ledger.summary()}
+    traces_path.write_text(json.dumps(traces_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    typer.echo(f"PASS   player finished {len(bundle.plays)} personas for {canonical} (puzzle {core.puzzle_id})")
+    state_word = "created and frozen" if created else "verified"
+    typer.echo(f"       player manifest {state_word}: {manifest_path} (sha256 {manifest.manifest_hash})")
+    for play_log in bundle.plays:
+        typer.echo(
+            f"  {play_log.persona:<22} solved {play_log.words_solved}/8  "
+            f"gave_up={play_log.gave_up}  attempts={len(play_log.attempts)}"
+        )
+    typer.echo(f"Puzzle JSON: {out_path}")
+    typer.echo(f"Traces: {traces_path}")
+    typer.echo(f"Usage: {ledger.summary()}")
+
+    outcome = validate_files([out_path], run_official=True, snapshot=snapshot)
+    if outcome.passed:
+        typer.echo("VALID  mirror rules, extra grounding/play checks and official check_puzzle.py: PASS")
+        return
+    typer.echo("FAIL   puzzle with plays did not pass validation", err=True)
+    for report in outcome.reports:
+        for error in report.errors:
+            typer.echo(f"  - {error}", err=True)
+    if outcome.official is not None and not outcome.official.passed:
+        typer.echo(outcome.official.output.rstrip(), err=True)
+    raise typer.Exit(code=1)
 
 
 @app.command("validate")
